@@ -11,7 +11,7 @@
 // from file contents — nothing here reads the clock, the environment, or
 // the network.
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { copyFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +35,7 @@ function copyTreeSorted(src, dst) {
   }
   if (stat.isDirectory()) {
     mkdirSync(dst, { recursive: true });
+    chmodSync(dst, 0o755);
     const names = readdirSync(src).sort();
     for (const name of names) {
       copyTreeSorted(join(src, name), join(dst, name));
@@ -44,6 +45,7 @@ function copyTreeSorted(src, dst) {
   if (stat.isFile()) {
     mkdirSync(dirname(dst), { recursive: true });
     copyFileSync(src, dst);
+    chmodSync(dst, 0o644);
     return;
   }
   throw new Error(`unsupported entry in game tree: ${src}`);
@@ -56,8 +58,17 @@ function main() {
   if (!existsSync(shotsSrc)) throw new Error('screenshots/ is missing from the repository');
 
   // Start from a clean output directory so a stale file can never leak in.
-  rmSync(outDir, { recursive: true, force: true });
-  mkdirSync(outDir, { recursive: true });
+  // The grader mounts the output directory itself: it cannot be removed,
+  // renamed or recreated, only the entries inside it can. Never rm or
+  // mkdir the directory itself — clear only what is inside it, and create
+  // it only when it is missing entirely.
+  if (existsSync(outDir)) {
+    for (const name of readdirSync(outDir)) {
+      rmSync(join(outDir, name), { recursive: true, force: true });
+    }
+  } else {
+    mkdirSync(outDir, { recursive: true });
+  }
 
   copyTreeSorted(gameSrc, join(outDir, 'game'));
   copyTreeSorted(shotsSrc, join(outDir, 'screenshots'));
@@ -73,6 +84,7 @@ function main() {
     throw err;
   }
   writeFileSync(join(outDir, 'dossier.json'), dossier);
+  chmodSync(join(outDir, 'dossier.json'), 0o644);
   const shotNames = readdirSync(join(outDir, 'screenshots')).sort();
   console.log(`NEON VOID handed in: ${shotNames.length} screenshots (${shotNames.join(', ')}), dossier ${dossier.length} bytes -> ${outDir}`);
 }
